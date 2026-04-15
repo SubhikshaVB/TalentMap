@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Skill Explorer — TalentMap</title>
+<link rel="stylesheet" href="/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<nav class="navbar">
+  <div class="nav-inner">
+    <a href="/" class="logo">Talent<span>Map</span></a>
+    <div class="nav-links">
+      <a href="/explore">Explore</a>
+      <a href="/analytics">Analytics</a>
+      <a href="/skills" class="active">Skill Explorer</a>
+    </div>
+  </div>
+</nav>
+
+<div class="skills-wrap">
+  <div class="skills-header">
+    <h1>Skill Explorer</h1>
+    <p>Click any skill to explore its ecosystem — related skills, demand, and salary — using MongoDB $graphLookup</p>
+  </div>
+
+  <div class="skill-search-row">
+    <input type="text" id="skillInput" placeholder="Type a skill e.g. Python, SQL, React..."/>
+    <button onclick="exploreSkill()">Explore</button>
+  </div>
+
+  <div class="all-skills-cloud" id="skillCloud"></div>
+
+  <div class="skill-detail" id="skillDetail" style="display:none">
+    <div class="skill-detail-header">
+      <div class="skill-name-big" id="skillNameBig"></div>
+      <div class="skill-stats-row">
+        <div class="skill-stat"><div class="ss-num" id="totalJobsStat">—</div><div class="ss-label">Total jobs</div></div>
+        <div class="skill-stat"><div class="ss-num" id="avgSalaryStat">—</div><div class="ss-label">Avg salary</div></div>
+        <div class="skill-stat"><div class="ss-num" id="relatedCount">—</div><div class="ss-label">Related skills</div></div>
+      </div>
+    </div>
+
+    <div class="skill-detail-grid">
+      <div class="sd-card">
+        <h3>Related Skills <span class="mongo-badge">$graphLookup</span></h3>
+        <div id="relatedSkills"></div>
+      </div>
+      <div class="sd-card">
+        <h3>Demand by Role</h3>
+        <div style="position:relative;height:220px">
+          <canvas id="demandChart" role="img" aria-label="Skill demand by role"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="sd-card" style="margin-top:16px">
+      <h3>Salary for roles needing this skill</h3>
+      <div style="position:relative;height:200px">
+        <canvas id="skillSalaryChart" role="img" aria-label="Salary chart for skill"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let demandChartInst = null, salaryChartInst = null;
+
+async function loadSkillCloud() {
+  const res   = await fetch("/api/skills");
+  const skills = await res.json();
+  const max   = skills[0]?.count || 1;
+  document.getElementById("skillCloud").innerHTML =
+    skills.slice(0,40).map(s => {
+      const size = 12 + Math.round((s.count/max)*16);
+      return `<span class="cloud-tag" style="font-size:${size}px"
+        onclick="document.getElementById('skillInput').value='${s.skill}';exploreSkill()">
+        ${s.skill} <small>${s.count}</small></span>`;
+    }).join("");
+}
+
+async function exploreSkill() {
+  const skill = document.getElementById("skillInput").value.trim();
+  if (!skill) return;
+
+  const res  = await fetch(`/api/skill-graph?skill=${encodeURIComponent(skill)}`);
+  const data = await res.json();
+
+  document.getElementById("skillDetail").style.display = "block";
+  document.getElementById("skillNameBig").textContent  = data.skill;
+
+  const totalJobs = data.demand?.reduce((a,b) => a+b.count, 0) || 0;
+  const avgSal    = data.demand?.length
+    ? Math.round(data.demand.reduce((a,b)=>a+b.avg_salary,0)/data.demand.length/100000*10)/10
+    : 0;
+
+  document.getElementById("totalJobsStat").textContent = totalJobs;
+  document.getElementById("avgSalaryStat").textContent = avgSal + "L";
+
+  const graph     = data.graph || {};
+  const related   = graph.related_skills || [];
+  const skillTree = graph.skill_tree || [];
+  const allRelated = [...new Set([...related, ...skillTree.map(s=>s.skill)])];
+
+  document.getElementById("relatedCount").textContent = allRelated.length;
+  document.getElementById("relatedSkills").innerHTML =
+    allRelated.map(s => `<span class="rel-tag" onclick="document.getElementById('skillInput').value='${s}';exploreSkill()">${s}</span>`).join("");
+
+  if (demandChartInst) demandChartInst.destroy();
+  demandChartInst = new Chart(document.getElementById("demandChart"), {
+    type: "bar",
+    data: {
+      labels:   data.demand?.map(d=>d.role)||[],
+      datasets: [{
+        label:"Jobs",
+        data: data.demand?.map(d=>d.count)||[],
+        backgroundColor:"#7F77DD", borderRadius:6
+      }]
+    },
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}
+  });
+
+  if (salaryChartInst) salaryChartInst.destroy();
+  salaryChartInst = new Chart(document.getElementById("skillSalaryChart"), {
+    type:"bar",
+    data:{
+      labels:   data.demand?.map(d=>d.role)||[],
+      datasets:[{
+        label:"Avg Salary",
+        data: data.demand?.map(d=>+(d.avg_salary/100000).toFixed(1))||[],
+        backgroundColor:"#1D9E75", borderRadius:6
+      }]
+    },
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{y:{ticks:{callback:v=>v+"L"}}}}
+  });
+
+  document.getElementById("skillDetail").scrollIntoView({behavior:"smooth"});
+}
+
+const params = new URLSearchParams(window.location.search);
+if (params.get("skill")) {
+  document.getElementById("skillInput").value = params.get("skill");
+  exploreSkill();
+}
+
+loadSkillCloud();
+</script>
+</body>
+</html>

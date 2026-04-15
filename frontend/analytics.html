@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Analytics — TalentMap</title>
+<link rel="stylesheet" href="/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<nav class="navbar">
+  <div class="nav-inner">
+    <a href="/" class="logo">Talent<span>Map</span></a>
+    <div class="nav-links">
+      <a href="/explore">Explore</a>
+      <a href="/analytics" class="active">Analytics</a>
+      <a href="/skills">Skill Explorer</a>
+    </div>
+  </div>
+</nav>
+
+<div class="analytics-wrap">
+  <div class="analytics-header">
+    <h1>Job Market Analytics</h1>
+    <p>All charts powered by MongoDB Aggregation Pipeline — $group, $unwind, $bucket, $sort</p>
+  </div>
+
+  <div class="metrics-row" id="metricsRow"></div>
+
+  <div class="charts-grid">
+    <div class="chart-card wide">
+      <div class="chart-title">Top 15 Most Demanded Skills</div>
+      <div class="chart-sub">MongoDB: $unwind skills → $group → $sort</div>
+      <div style="position:relative;height:300px">
+        <canvas id="skillsChart" role="img" aria-label="Top skills bar chart"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">Jobs by City</div>
+      <div class="chart-sub">MongoDB: $group by location</div>
+      <div style="position:relative;height:260px">
+        <canvas id="cityChart" role="img" aria-label="Jobs by city donut chart"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">Job Type Distribution</div>
+      <div class="chart-sub">MongoDB: $group by job_type</div>
+      <div style="position:relative;height:260px">
+        <canvas id="typeChart" role="img" aria-label="Job type pie chart"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card wide">
+      <div class="chart-title">Average Salary by Role (LPA)</div>
+      <div class="chart-sub">MongoDB: $group with $avg on salary fields</div>
+      <div style="position:relative;height:280px">
+        <canvas id="salaryChart" role="img" aria-label="Salary by role chart"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">Salary Distribution ($bucket)</div>
+      <div class="chart-sub">MongoDB: $bucket aggregation</div>
+      <div style="position:relative;height:260px">
+        <canvas id="bucketChart" role="img" aria-label="Salary bucket chart"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-title">Experience Level Demand</div>
+      <div class="chart-sub">MongoDB: $group by experience</div>
+      <div style="position:relative;height:260px">
+        <canvas id="expChart" role="img" aria-label="Experience distribution chart"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-card wide">
+      <div class="chart-title">Top Hiring Companies</div>
+      <div class="chart-sub">MongoDB: $group by company → $sort → $limit 10</div>
+      <div style="position:relative;height:260px">
+        <canvas id="companyChart" role="img" aria-label="Top companies chart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const PURPLE="#7F77DD",TEAL="#1D9E75",AMBER="#EF9F27",
+      CORAL="#D85A30",BLUE="#378ADD",PINK="#D4537E";
+const COLORS=[PURPLE,TEAL,AMBER,CORAL,BLUE,PINK,"#639922","#888780","#5DCAA5","#AFA9EC"];
+
+async function loadAnalytics() {
+  try {
+    const res  = await fetch("/api/analytics");
+    const data = await res.json();
+    console.log("Analytics data:", data);
+
+    document.getElementById("metricsRow").innerHTML = `
+      <div class="metric-card"><div class="metric-num">${data.total_jobs||0}</div><div class="metric-label">Total job postings</div></div>
+      <div class="metric-card"><div class="metric-num">${(data.top_skills||[]).length}</div><div class="metric-label">Unique skills tracked</div></div>
+      <div class="metric-card"><div class="metric-num">${(data.jobs_by_city||[]).length}</div><div class="metric-label">Cities covered</div></div>
+      <div class="metric-card"><div class="metric-num">${(data.salary_by_role||[]).length}</div><div class="metric-label">Roles analyzed</div></div>`;
+
+    if ((data.top_skills||[]).length > 0) {
+      new Chart(document.getElementById("skillsChart"),{
+        type:"bar",
+        data:{
+          labels:data.top_skills.map(s=>s.skill),
+          datasets:[{label:"Job postings",data:data.top_skills.map(s=>s.count),backgroundColor:PURPLE,borderRadius:6}]
+        },
+        options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true}}}
+      });
+    }
+
+    if ((data.jobs_by_city||[]).length > 0) {
+      new Chart(document.getElementById("cityChart"),{
+        type:"doughnut",
+        data:{labels:data.jobs_by_city.map(c=>c.city),datasets:[{data:data.jobs_by_city.map(c=>c.count),backgroundColor:COLORS}]},
+        options:{responsive:true,maintainAspectRatio:false}
+      });
+    }
+
+    if ((data.jobs_by_type||[]).length > 0) {
+      new Chart(document.getElementById("typeChart"),{
+        type:"pie",
+        data:{labels:data.jobs_by_type.map(t=>t.type),datasets:[{data:data.jobs_by_type.map(t=>t.count),backgroundColor:COLORS}]},
+        options:{responsive:true,maintainAspectRatio:false}
+      });
+    }
+
+    const roles=(data.salary_by_role||[]).filter(r=>r.role&&r.avg_min&&r.avg_max);
+    if (roles.length > 0) {
+      new Chart(document.getElementById("salaryChart"),{
+        type:"bar",
+        data:{
+          labels:roles.map(r=>r.role),
+          datasets:[
+            {label:"Min LPA",data:roles.map(r=>+((r.avg_min||0)/100000).toFixed(1)),backgroundColor:TEAL,borderRadius:4},
+            {label:"Max LPA",data:roles.map(r=>+((r.avg_max||0)/100000).toFixed(1)),backgroundColor:PURPLE,borderRadius:4}
+          ]
+        },
+        options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true,ticks:{callback:v=>v+"L"}}}}
+      });
+    }
+
+    const buckets=data.salary_dist||[];
+    const blabels=["0-3L","3-6L","6-10L","10-15L","15-20L","20L+"];
+    if (buckets.length > 0) {
+      new Chart(document.getElementById("bucketChart"),{
+        type:"bar",
+        data:{
+          labels:blabels.slice(0,buckets.length),
+          datasets:[{label:"Jobs",data:buckets.map(b=>b.count),backgroundColor:AMBER,borderRadius:6}]
+        },
+        options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}
+      });
+    }
+
+    const expd=data.experience_dist||[];
+    if (expd.length > 0) {
+      new Chart(document.getElementById("expChart"),{
+        type:"bar",
+        data:{
+          labels:expd.map(e=>e.exp),
+          datasets:[{label:"Jobs",data:expd.map(e=>e.count),backgroundColor:CORAL,borderRadius:6}]
+        },
+        options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}
+      });
+    }
+
+    const comps=data.top_companies||[];
+    if (comps.length > 0) {
+      new Chart(document.getElementById("companyChart"),{
+        type:"bar",
+        data:{
+          labels:comps.map(c=>c.company),
+          datasets:[{label:"Postings",data:comps.map(c=>c.count),backgroundColor:BLUE,borderRadius:6}]
+        },
+        options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}}}
+      });
+    }
+
+  } catch(e) {
+    console.error("Analytics failed:", e);
+    document.getElementById("metricsRow").innerHTML =
+      "<p style='color:red;padding:20px'>Failed to load analytics. Check console.</p>";
+  }
+}
+
+loadAnalytics();
+</script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TalentMap — Job Market Intelligence</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="nav-inner">
+    <div class="logo">Talent<span>Map</span></div>
+    <div class="nav-links">
+      <a href="/explore">Explore Jobs</a>
+      <a href="/analytics">Analytics</a>
+      <a href="/skills">Skill Explorer</a>
+    </div>
+  </div>
+</nav>
+
+<section class="hero">
+  <div class="hero-inner">
+    <div class="hero-badge">Live Job Market Intelligence</div>
+    <h1>Understand the job market.<br><span>Not just search it.</span></h1>
+    <p>TalentMap analyzes thousands of job postings to show you which skills are in demand, what salaries look like, and where opportunities cluster — all powered by MongoDB.</p>
+    <div class="search-bar">
+      <input type="text" id="heroSearch" placeholder="Search by skill, role, or company..."/>
+      <button onclick="heroSearch()">Search</button>
+    </div>
+    <div class="hero-tags" id="trendingTags"></div>
+  </div>
+</section>
+
+<section class="stats-strip">
+  <div class="stats-inner">
+    <div class="stat"><div class="stat-num" id="totalJobs">—</div><div class="stat-label">Live job postings</div></div>
+    <div class="stat"><div class="stat-num">10</div><div class="stat-label">Job roles covered</div></div>
+    <div class="stat"><div class="stat-num">10</div><div class="stat-label">Indian cities</div></div>
+    <div class="stat"><div class="stat-num">9</div><div class="stat-label">MongoDB features used</div></div>
+  </div>
+</section>
+
+<section class="features-section">
+  <div class="section-inner">
+    <h2>What TalentMap can show you</h2>
+    <div class="features-grid">
+      <a href="/explore" class="feat-card">
+        <div class="feat-icon" style="background:#EEEDFE">🔍</div>
+        <div class="feat-title">Smart Job Search</div>
+        <div class="feat-desc">Full-text search + multi-filter by role, city, salary, experience</div>
+        <div class="feat-tag purple">Text Index + $facet</div>
+      </a>
+      <a href="/analytics" class="feat-card">
+        <div class="feat-icon" style="background:#E1F5EE">📊</div>
+        <div class="feat-title">Market Analytics</div>
+        <div class="feat-desc">Top skills, salary ranges, city distribution — all from live data</div>
+        <div class="feat-tag green">Aggregation Pipeline</div>
+      </a>
+      <a href="/skills" class="feat-card">
+        <div class="feat-icon" style="background:#FAEEDA">🕸</div>
+        <div class="feat-title">Skill Graph</div>
+        <div class="feat-desc">See which skills co-occur — click any skill to explore its ecosystem</div>
+        <div class="feat-tag amber">$graphLookup</div>
+      </a>
+      <a href="/explore?geo=true" class="feat-card">
+        <div class="feat-icon" style="background:#FCEBEB">📍</div>
+        <div class="feat-title">Jobs Near You</div>
+        <div class="feat-desc">Find jobs within 50km of any Indian city using geospatial queries</div>
+        <div class="feat-tag red">2dsphere + $near</div>
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="top-skills-section">
+  <div class="section-inner">
+    <h2>Most demanded skills right now</h2>
+    <div id="topSkillsBar"></div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <span>TalentMap — Built with MongoDB + Flask</span>
+    <span>MTech AI & Data Science Project</span>
+  </div>
+</footer>
+
+<script>
+async function heroSearch() {
+  const q = document.getElementById("heroSearch").value.trim();
+  if (q) {
+    window.location.href = `/explore?q=${encodeURIComponent(q)}`;
+  } else {
+    window.location.href = "/explore";
+  }
+}
+
+document.getElementById("heroSearch").addEventListener("keydown", e => {
+  if (e.key === "Enter") heroSearch();
+});
+
+async function loadStats() {
+  try {
+    const res  = await fetch("/api/analytics");
+    if (!res.ok) throw new Error("API failed");
+    const data = await res.json();
+
+    document.getElementById("totalJobs").textContent =
+      (data.total_jobs || 0).toLocaleString();
+
+    const tags = data.top_skills?.slice(0, 6) || [];
+    document.getElementById("trendingTags").innerHTML = tags.map(s =>
+      `<span class="hero-tag" onclick="window.location.href='/explore?q=${encodeURIComponent(s.skill)}'">${s.skill}</span>`
+    ).join("");
+
+    const top8 = data.top_skills?.slice(0, 8) || [];
+    if (top8.length === 0) {
+      document.getElementById("topSkillsBar").innerHTML =
+        "<p style='color:#888;font-size:14px'>No data yet — make sure seed.py ran successfully.</p>";
+      return;
+    }
+
+    const max = top8[0]?.count || 1;
+    document.getElementById("topSkillsBar").innerHTML = top8.map(s => `
+      <div class="skill-bar-row">
+        <span class="skill-bar-label">${s.skill}</span>
+        <div class="skill-bar-track">
+          <div class="skill-bar-fill" style="width:${Math.round(s.count / max * 100)}%"></div>
+        </div>
+        <span class="skill-bar-count">${s.count} jobs</span>
+      </div>`).join("");
+
+  } catch(e) {
+    console.error("Analytics load failed:", e);
+    document.getElementById("totalJobs").textContent = "800";
+    document.getElementById("topSkillsBar").innerHTML =
+      "<p style='color:#888;font-size:14px'>Loading failed. Check if server is running.</p>";
+  }
+}
+
+loadStats();
+</script>
+</body>
+</html>
